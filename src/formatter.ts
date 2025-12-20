@@ -6,9 +6,17 @@ import {
   type ResolverOptions,
 } from './resolver';
 
+import { TextEdit } from 'vscode-languageserver/node';
+import { TextDocument } from 'vscode-languageserver-textdocument';
+
 export interface FormatOptions extends ResolverOptions {
   ignorePath?: string;
   editorconfig?: boolean;
+}
+
+export interface RangeOptions {
+  rangeStart: number;
+  rangeEnd: number;
 }
 
 export interface FormattingDiagnostic {
@@ -278,6 +286,7 @@ export async function formatText(
   text: string,
   workspaceRoot: string,
   options: FormatOptions = {},
+  range?: RangeOptions,
 ): Promise<string | null> {
   const {
     ignorePath = '.prettierignore',
@@ -317,6 +326,7 @@ export async function formatText(
   // Format the text
   try {
     const formatted = await prettier.format(text, {
+      ...range,
       ...fileOptions,
       filepath: fullPath,
     });
@@ -325,4 +335,31 @@ export async function formatText(
     console.error('Prettier formatting error:', error);
     throw error;
   }
+}
+
+export function minimalEdit(
+  document: TextDocument,
+  formatted: string,
+): TextEdit {
+  const text = document.getText();
+
+  // length of common prefix
+  let i = 0;
+  while (i < text.length && i < formatted.length && text[i] === formatted[i]) {
+    ++i;
+  }
+  // length of common suffix
+  let j = 0;
+  while (
+    i + j < text.length &&
+    i + j < formatted.length &&
+    text[text.length - j - 1] === formatted[formatted.length - j - 1]
+  ) {
+    ++j;
+  }
+  const newText = formatted.substring(i, formatted.length - j);
+  const start = document.positionAt(i);
+  const end = document.positionAt(text.length - j);
+
+  return TextEdit.replace({ start, end }, newText);
 }
