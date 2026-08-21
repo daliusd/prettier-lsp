@@ -1,5 +1,7 @@
+import { TextDocument } from 'vscode-languageserver-textdocument';
+
 import { describe, it, expect } from 'vitest';
-import { computeDiff } from './formatter';
+import { minimalEdit, computeDiff } from './formatter';
 
 describe('computeDiff - LCS-based diff algorithm', () => {
   it('should return empty for identical arrays', () => {
@@ -146,5 +148,159 @@ describe('computeDiff - LCS-based diff algorithm', () => {
 
     expect(ops.every((op) => op.type === 'delete')).toBe(true);
     expect(ops).toHaveLength(2);
+  });
+});
+describe('minimalEdit', () => {
+  it('should create minimal edit for identical texts', () => {
+    const text = 'const x = { a: 1 };';
+    const document = TextDocument.create(
+      'file:///test.js',
+      'javascript',
+      1,
+      text,
+    );
+    const edit = minimalEdit(document, text);
+
+    expect(edit.range.start.line).toBe(0);
+    expect(edit.range.start.character).toBe(text.length);
+    expect(edit.range.end.line).toBe(0);
+    expect(edit.range.end.character).toBe(text.length);
+    expect(edit.newText).toBe('');
+  });
+
+  it('should create minimal edit for formatting changes', () => {
+    const original = 'const x={a:1};';
+    const formatted = 'const x = { a: 1 };';
+    const document = TextDocument.create(
+      'file:///test.js',
+      'javascript',
+      1,
+      original,
+    );
+    const edit = minimalEdit(document, formatted);
+
+    expect(edit.range.start.line).toBe(0);
+    expect(edit.range.start.character).toBe(7);
+    expect(edit.range.end.line).toBe(0);
+    expect(edit.range.end.character).toBe(12);
+    expect(edit.newText).toBe(' = { a: 1 ');
+  });
+
+  it('should handle multi-line documents', () => {
+    const original = 'const x={a:1};\nconst y={b:2};';
+    const formatted = 'const x = { a: 1 };\nconst y = { b: 2 };';
+    const document = TextDocument.create(
+      'file:///test.js',
+      'javascript',
+      1,
+      original,
+    );
+    const edit = minimalEdit(document, formatted);
+
+    expect(edit.range.start.line).toBe(0);
+    expect(edit.range.start.character).toBe(7);
+    expect(edit.range.end.line).toBe(1);
+    expect(edit.range.end.character).toBe(12);
+    expect(edit.newText).toBe(' = { a: 1 };\nconst y = { b: 2 ');
+  });
+
+  it('should handle prefix-only changes', () => {
+    const original = 'const x={a:1};';
+    const formatted = 'let x={a:1};';
+    const document = TextDocument.create(
+      'file:///test.js',
+      'javascript',
+      1,
+      original,
+    );
+    const edit = minimalEdit(document, formatted);
+
+    // Algorithm finds common suffix " x={a:1};" starting from position 4
+    // So it replaces "const" (0-4) with "let" (0-3)
+    expect(edit.range.start.line).toBe(0);
+    expect(edit.range.start.character).toBe(0);
+    expect(edit.range.end.line).toBe(0);
+    expect(edit.range.end.character).toBe(4);
+    expect(edit.newText).toBe('le');
+    // Verify the edit produces the correct result when applied
+    const result =
+      original.slice(0, edit.range.start.character) +
+      edit.newText +
+      original.slice(edit.range.end.character);
+    expect(result).toBe(formatted);
+  });
+
+  it('should handle suffix-only changes', () => {
+    const original = 'const x={a:1};';
+    const formatted = 'const x={a:2};';
+    const document = TextDocument.create(
+      'file:///test.js',
+      'javascript',
+      1,
+      original,
+    );
+    const edit = minimalEdit(document, formatted);
+
+    // Algorithm finds common prefix "const x={a:" and common suffix "};"
+    expect(edit.range.start.line).toBe(0);
+    expect(edit.range.start.character).toBe(11);
+    expect(edit.range.end.line).toBe(0);
+    expect(edit.range.end.character).toBe(12);
+    expect(edit.newText).toBe('2');
+  });
+
+  it('should handle completely different texts', () => {
+    const original = 'const x={a:1};';
+    const formatted = 'const y={b:2};';
+    const document = TextDocument.create(
+      'file:///test.js',
+      'javascript',
+      1,
+      original,
+    );
+    const edit = minimalEdit(document, formatted);
+
+    // Algorithm finds common prefix "const " and common suffix "};"
+    expect(edit.range.start.line).toBe(0);
+    expect(edit.range.start.character).toBe(6);
+    expect(edit.range.end.line).toBe(0);
+    expect(edit.range.end.character).toBe(12);
+    expect(edit.newText).toBe('y={b:2');
+  });
+
+  it('should handle empty original text', () => {
+    const original = '';
+    const formatted = 'const x = { a: 1 };';
+    const document = TextDocument.create(
+      'file:///test.js',
+      'javascript',
+      1,
+      original,
+    );
+    const edit = minimalEdit(document, formatted);
+
+    expect(edit.range.start.line).toBe(0);
+    expect(edit.range.start.character).toBe(0);
+    expect(edit.range.end.line).toBe(0);
+    expect(edit.range.end.character).toBe(0);
+    expect(edit.newText).toBe(formatted);
+  });
+
+  it('should handle empty formatted text', () => {
+    const original = 'const x = { a: 1 };';
+    const formatted = '';
+    const document = TextDocument.create(
+      'file:///test.js',
+      'javascript',
+      1,
+      original,
+    );
+    const edit = minimalEdit(document, formatted);
+
+    expect(edit.range.start.line).toBe(0);
+    expect(edit.range.start.character).toBe(0);
+    expect(edit.range.end.line).toBe(0);
+    expect(edit.range.end.character).toBe(original.length);
+    expect(edit.newText).toBe('');
   });
 });
