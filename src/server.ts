@@ -9,9 +9,14 @@ import {
   TextEdit,
   Diagnostic,
   DiagnosticSeverity,
+  DocumentRangeFormattingParams,
 } from 'vscode-languageserver/node';
 import { TextDocument } from 'vscode-languageserver-textdocument';
-import { formatText, getFormattingDiagnostics } from './formatter';
+import {
+  formatText,
+  getFormattingDiagnostics,
+  minimalEdit,
+} from './formatter';
 
 // Settings interface
 interface PrettierLspSettings {
@@ -65,6 +70,7 @@ connection.onInitialize((params: InitializeParams) => {
     capabilities: {
       textDocumentSync: TextDocumentSyncKind.Incremental,
       documentFormattingProvider: true,
+      documentRangeFormattingProvider: true,
     },
     serverInfo: {
       name: 'prettier-lsp',
@@ -232,6 +238,40 @@ connection.onDocumentFormatting(
           formatted,
         ),
       ];
+    } catch (error) {
+      connection.console.error(`Formatting error: ${error}`);
+      return null;
+    }
+  },
+);
+connection.onDocumentRangeFormatting(
+  async (params: DocumentRangeFormattingParams): Promise<TextEdit[] | null> => {
+    connection.console.log('onDocumentRangeFormatting');
+
+    const document = documents.get(params.textDocument.uri);
+    if (!document) {
+      return null;
+    }
+
+    try {
+      const text = document.getText();
+      const settings = await getDocumentSettings(document.uri);
+      const options = buildFormatOptions(settings);
+      const rangeStart = document.offsetAt(params.range.start);
+      const rangeEnd = document.offsetAt(params.range.end);
+
+      const formatted = await formatText(
+        params.textDocument.uri,
+        text,
+        workspaceRoot || process.cwd(),
+        options,
+        { rangeStart, rangeEnd },
+      );
+
+      if (formatted === null || formatted === text) {
+        return null;
+      }
+      return [minimalEdit(document, formatted)];
     } catch (error) {
       connection.console.error(`Formatting error: ${error}`);
       return null;
